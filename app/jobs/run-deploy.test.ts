@@ -1,12 +1,10 @@
-import { test, assert, equal, sql } from "@elements/app";
+import { test, assert, equal, db } from "@elements/app";
 import { finishedDeploy, loginAs, makeFixture } from "#app/shared/services/fixtures";
 import { loadDeployDetail, startDeploy } from "#app/shared/services/deploys";
 import { RunDeployJob, stageScript } from "#app/jobs/run-deploy";
 
 function envState(serviceId: string, name: string) {
-  return sql<{ currentDeployId: string | null; health: string }>(
-    `select currentDeployId, health from environments where serviceId = ${serviceId} and name = ${name}`,
-  ).firstOrThrow();
+  return db.query<{ currentDeployId: string | null; health: string }>`select currentDeployId, health from environments where serviceId = ${serviceId} and name = ${name}`.firstOrThrow();
 }
 
 test("RunDeployJob", () => {
@@ -60,7 +58,7 @@ test("RunDeployJob", () => {
 
     await new RunDeployJob({ deployId: done, failAt: null, pace: 0 }).run();
 
-    equal(sql<{ n: number }>(`select count(*)::int as n from deployLogs where deployId = ${done}`).firstOrThrow().n, 0);
+    equal(db.query<{ n: number }>`select count(*)::int as n from deployLogs where deployId = ${done}`.firstOrThrow().n, 0);
   });
 });
 

@@ -1,4 +1,4 @@
-import { test, assert, equal, errorf, session, sql } from "@elements/app";
+import { test, assert, equal, errorf, session, db } from "@elements/app";
 import { finishedDeploy, loginAs, makeFixture } from "#app/shared/services/fixtures";
 import { loadDeployDetail, loadInsights, loadOverview, loadServiceDetail, rollback, startDeploy } from "#app/shared/services/deploys";
 
@@ -25,7 +25,7 @@ test("startDeploy", () => {
     equal(stages.map((s) => s.name), ["build", "test", "migrate", "release", "health check"]);
     assert(stages.every((s) => s.status === "pending"));
 
-    let jobs = sql<{ n: number }>(`select count(*)::int as n from elements.jobs where fields->>'deployId' = ${deploy.id}`).firstOrThrow();
+    let jobs = db.query<{ n: number }>`select count(*)::int as n from elements.jobs where fields->>'deployId' = ${deploy.id}`.firstOrThrow();
     equal(jobs.n, 1);
   });
 
@@ -53,7 +53,7 @@ test("startDeploy", () => {
     session.logout();
 
     await expectError(() => startDeploy({ serviceId: f.serviceId, environment: "staging", commitId: f.commits[0] }), "");
-    equal(sql<{ n: number }>(`select count(*)::int as n from deploys where serviceId = ${f.serviceId}`).firstOrThrow().n, 0);
+    equal(db.query<{ n: number }>`select count(*)::int as n from deploys where serviceId = ${f.serviceId}`.firstOrThrow().n, 0);
   });
 });
 

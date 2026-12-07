@@ -1,4 +1,4 @@
-import { test, equal, sql } from "@elements/app";
+import { test, equal, db } from "@elements/app";
 import { finishedDeploy, makeFixture } from "#app/shared/services/fixtures";
 import { CheckHealthJob } from "#app/jobs/check-health";
 
@@ -9,9 +9,7 @@ test("CheckHealthJob keeps a release that failed its health check degraded", () 
 
   new CheckHealthJob().probe();
 
-  let rows = sql<{ name: string; health: string; errorRate: number }>(
-    `select name, health, errorRate::float8 as errorRate from environments where serviceId = ${f.serviceId} order by name`,
-  ).all();
+  let rows = db.query<{ name: string; health: string; errorRate: number }>`select name, health, errorRate::float8 as errorRate from environments where serviceId = ${f.serviceId} order by name`.all();
 
   let production = rows.find((r) => r.name === "production")!;
   equal(production.health, "degraded");

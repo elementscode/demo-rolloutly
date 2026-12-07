@@ -1,4 +1,4 @@
-import { session, sql } from "@elements/app";
+import { session, db } from "@elements/app";
 
 export interface Fixture {
   userId: string;
@@ -22,33 +22,33 @@ export function makeFixture(name = "checkout"): Fixture {
   let slug = `test-${name}-${suffix}`;
   let email = `eng-${name}-${suffix}@test.dev`;
 
-  let userId = sql<{ id: string }>(`
+  let userId = db.query<{ id: string }>`
     insert into users (email, name, role, passwordHash)
          values (${email}, 'Test Engineer', 'engineer', crypt('password1', genSalt('bf', 4)))
       returning id
-  `).firstOrThrow().id;
+  `.firstOrThrow().id;
 
-  let adminId = sql<{ id: string }>(`
+  let adminId = db.query<{ id: string }>`
     insert into users (email, name, role, passwordHash)
          values (${`admin-${name}-${suffix}@test.dev`}, 'Test Admin', 'admin', crypt('password1', genSalt('bf', 4)))
       returning id
-  `).firstOrThrow().id;
+  `.firstOrThrow().id;
 
-  let serviceId = sql<{ id: string }>(`
+  let serviceId = db.query<{ id: string }>`
     insert into services (slug, name, team, language)
          values (${slug}, ${name}, 'Commerce', 'TypeScript')
       returning id
-  `).firstOrThrow().id;
+  `.firstOrThrow().id;
 
-  let commits = [1, 2, 3].map((n) => sql<{ id: string }>(`
+  let commits = [1, 2, 3].map((n) => db.query<{ id: string }>`
     insert into commits (serviceId, sha, message, author, version, committedAt)
          values (${serviceId}, ${`${slug}${n}`.padEnd(40, "0")}, ${`change ${n}`}, 'Test', ${`1.0.${n}`}, now() - ${`${4 - n} hours`}::interval)
       returning id
-  `).firstOrThrow().id);
+  `.firstOrThrow().id);
 
-  let env = (name: string) => sql<{ id: string }>(`
+  let env = (name: string) => db.query<{ id: string }>`
     insert into environments (serviceId, name, health) values (${serviceId}, ${name}, 'healthy') returning id
-  `).firstOrThrow().id;
+  `.firstOrThrow().id;
 
   return { userId, email, adminId, serviceId, slug, commits, stagingId: env("staging"), productionId: env("production") };
 }
@@ -65,22 +65,22 @@ export function finishedDeploy(
   minutesAgo: number,
   failedStage: string | null = null,
 ): string {
-  let id = sql<{ id: string }>(`
+  let id = db.query<{ id: string }>`
     insert into deploys (serviceId, environment, commitId, status, failedStage, userId, createdAt, startedAt, finishedAt)
          values (${f.serviceId}, ${environment}, ${commitId}, ${status}, ${failedStage}, ${f.userId},
                  now() - ${`${minutesAgo} minutes`}::interval,
                  now() - ${`${minutesAgo} minutes`}::interval,
                  now() - ${`${minutesAgo - 5} minutes`}::interval)
       returning id
-  `).firstOrThrow().id;
+  `.firstOrThrow().id;
 
-  sql(`
+  db.query`
     insert into deployStages (deployId, name, position, status, startedAt, finishedAt)
          values (${id}, 'build', 1, 'succeeded', now() - ${`${minutesAgo} minutes`}::interval, now() - ${`${minutesAgo - 2} minutes`}::interval)
-  `);
+  `;
 
   if (status === "succeeded" || failedStage === "health check") {
-    sql(`update environments set currentDeployId = ${id} where serviceId = ${f.serviceId} and name = ${environment}`);
+    db.query`update environments set currentDeployId = ${id} where serviceId = ${f.serviceId} and name = ${environment}`;
   }
 
   return id;

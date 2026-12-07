@@ -1,4 +1,4 @@
-import { sql, session, redirect, AuthError, ForbiddenError } from "@elements/app";
+import { session, redirect, AuthError, ForbiddenError, db } from "@elements/app";
 
 export type Role = "engineer" | "admin";
 
@@ -28,7 +28,7 @@ export const DEMO_LOGINS: DemoLogin[] = [
 ];
 
 function loadUser(id: string): CurrentUser | undefined {
-  return sql<CurrentUser>(`select id, name, email, role from users where id = ${id}`).first();
+  return db.query<CurrentUser>`select id, name, email, role from users where id = ${id}`.first();
 }
 
 /**
@@ -77,11 +77,9 @@ export function signin(email: string, password: string) {
     throw new AuthError("enter your email and password");
   }
 
-  let user = sql<{ id: string; name: string }>(
-    `select id, name from users
+  let user = db.query<{ id: string; name: string }>`select id, name from users
       where email = ${address}
-        and passwordHash = crypt(${password}, passwordHash)`,
-  ).first();
+        and passwordHash = crypt(${password}, passwordHash)`.first();
 
   if (!user) {
     throw new AuthError("invalid email or password");

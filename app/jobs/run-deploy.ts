@@ -1,4 +1,4 @@
-import { Job, sql } from "@elements/app";
+import { Job, db } from "@elements/app";
 import { deployEvents, healthEvents } from "#app/shared/services/events";
 import { DeployStatus, Env, HealthUpdate, LogLine, StageStatus } from "#app/shared/services/models";
 
@@ -153,36 +153,34 @@ export class RunDeployJob extends Job<RunDeployJobFields> {
   static timeoutMs = 180_000;
 
   async run() {
-    let d = sql<DeployContext>(`
+    let d = db.query<DeployContext>`
       select d.id, d.serviceId, s.slug, d.environment, d.kind, c.version, c.sha
         from deploys d
         join services s on s.id = d.serviceId
         join commits c on c.id = d.commitId
        where d.id = ${this.fields.deployId}
          and d.status = 'queued'
-    `).first();
+    `.first();
 
     if (!d) {
       return;
     }
 
-    let stages = sql<StageRow>(
-      `select id, name from deployStages where deployId = ${d.id} order by position`,
-    ).all();
+    let stages = db.query<StageRow>`select id, name from deployStages where deployId = ${d.id} order by position`.all();
 
     let failAt = this.fields.failAt !== undefined
       ? this.fields.failAt
       : pickFailure(d.kind, stages.map((s) => s.name));
     let pace = this.fields.pace ?? 1;
 
-    sql(`update deploys set status = 'running', startedAt = now() where id = ${d.id}`);
+    db.query`update deploys set status = 'running', startedAt = now() where id = ${d.id}`;
     this.deployChanged(d, "running");
 
     for (let i = 0; i < stages.length; i++) {
       let stage = stages[i];
       let fail = stage.name === failAt;
 
-      sql(`update deployStages set status = 'running', startedAt = now() where id = ${stage.id}`);
+      db.query`update deployStages set status = 'running', startedAt = now() where id = ${stage.id}`;
       this.stageChanged(d, stage.name, "running");
 
       for (let step of stageScript(stage.name, d, fail)) {
@@ -194,9 +192,9 @@ export class RunDeployJob extends Job<RunDeployJobFields> {
 
       if (fail) {
         this.log(d, stage.name, { line: `Stage ${stage.name} failed`, level: "error" });
-        sql(`update deployStages set status = 'failed', finishedAt = now() where id = ${stage.id}`);
-        sql(`update deployStages set status = 'skipped' where deployId = ${d.id} and status = 'pending'`);
-        sql(`update deploys set status = 'failed', failedStage = ${stage.name}, finishedAt = now() where id = ${d.id}`);
+        db.query`update deployStages set status = 'failed', finishedAt = now() where id = ${stage.id}`;
+        db.query`update deployStages set status = 'skipped' where deployId = ${d.id} and status = 'pending'`;
+        db.query`update deploys set status = 'failed', failedStage = ${stage.name}, finishedAt = now() where id = ${d.id}`;
 
         if (stage.name === "health check") {
           this.setHealth(d, "degraded");
@@ -207,26 +205,26 @@ export class RunDeployJob extends Job<RunDeployJobFields> {
         return;
       }
 
-      sql(`update deployStages set status = 'succeeded', finishedAt = now() where id = ${stage.id}`);
+      db.query`update deployStages set status = 'succeeded', finishedAt = now() where id = ${stage.id}`;
 
       if (stage.name === "release") {
-        sql(`update environments set currentDeployId = ${d.id} where serviceId = ${d.serviceId} and name = ${d.environment}`);
+        db.query`update environments set currentDeployId = ${d.id} where serviceId = ${d.serviceId} and name = ${d.environment}`;
       }
 
       this.stageChanged(d, stage.name, "succeeded");
     }
 
     this.setHealth(d, "healthy");
-    sql(`update deploys set status = 'succeeded', finishedAt = now() where id = ${d.id}`);
+    db.query`update deploys set status = 'succeeded', finishedAt = now() where id = ${d.id}`;
     this.deployChanged(d, "succeeded");
   }
 
   log(d: DeployContext, stage: string, step: Step) {
-    let log = sql<LogLine>(`
+    let log = db.query<LogLine>`
       insert into deployLogs (deployId, stage, level, line)
            values (${d.id}, ${stage}, ${step.level ?? "info"}, ${step.line})
         returning id, seq::int as seq, stage, level, line, createdAt
-    `).firstOrThrow();
+    `.firstOrThrow();
 
     deployEvents.notify({ type: "log", deployId: d.id, serviceId: d.serviceId, log });
   }
@@ -247,7 +245,7 @@ export class RunDeployJob extends Job<RunDeployJobFields> {
     let latencyMs = health === "healthy" ? between(60, 180) : between(480, 780);
     let errorRate = health === "healthy" ? Math.random() * 0.6 : 4 + Math.random() * 5;
 
-    let env = sql<HealthUpdate>(`
+    let env = db.query<HealthUpdate>`
       update environments
          set health = ${health},
              latencyMs = ${latencyMs},
@@ -255,7 +253,7 @@ export class RunDeployJob extends Job<RunDeployJobFields> {
              healthCheckedAt = now()
        where serviceId = ${d.serviceId} and name = ${d.environment}
    returning id, health, latencyMs, errorRate::float8 as errorRate, healthCheckedAt
-    `).firstOrThrow();
+    `.firstOrThrow();
 
     healthEvents.notify({ environments: [env] });
   }

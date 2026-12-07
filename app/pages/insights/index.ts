@@ -1,4 +1,4 @@
-import { Request, Response, sql } from "@elements/app";
+import { Request, Response, db } from "@elements/app";
 import { requireUser } from "#app/shared/services/auth";
 import { loadInsights } from "#app/shared/services/deploys";
 import { deployEvents } from "#app/shared/services/events";
@@ -16,7 +16,7 @@ export default function route(req: Request, res: Response) {
     filter: (e) => e.type === "deploy" && (e.status === "succeeded" || e.status === "failed"),
   });
 
-  let services = sql<Service>(`select id, slug, name, team, language, description from services order by name`).all();
+  let services = db.query<Service>`select id, slug, name, team, language, description from services order by name`.all();
 
   return new html({ user, services, initial: loadInsights(""), events });
 }

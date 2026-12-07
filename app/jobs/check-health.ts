@@ -1,4 +1,4 @@
-import { Job, sql } from "@elements/app";
+import { Job, db } from "@elements/app";
 import { healthEvents } from "#app/shared/services/events";
 import { HealthUpdate } from "#app/shared/services/models";
 
@@ -28,7 +28,7 @@ export class CheckHealthJob extends Job {
   }
 
   probe() {
-    let environments = sql<HealthUpdate>(`
+    let environments = db.query<HealthUpdate>`
       update environments e
          set health = case
                when d.failedStage = 'health check' then 'degraded'
@@ -53,7 +53,7 @@ export class CheckHealthJob extends Job {
               and r.status in ('queued', 'running')
          )
    returning e.id, e.health, e.latencyMs, e.errorRate::float8 as errorRate, e.healthCheckedAt
-    `).all();
+    `.all();
 
     if (environments.length > 0) {
       healthEvents.notify({ environments });

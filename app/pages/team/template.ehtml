@@ -1,5 +1,5 @@
 import "./style.css";
-import { sql, ValidationError } from "@elements/app";
+import { ValidationError, db } from "@elements/app";
 import favicon from "#app/shared/assets/favicons/favicon.svg";
 import { Layout } from "#app/shared/templates/layout";
 import { Alert } from "@elements/ui/alert";
@@ -31,7 +31,7 @@ interface MemberForm {
 }
 
 export function loadTeam(): Member[] {
-  return sql<Member>(`
+  return db.query<Member>`
     select u.id, u.name, u.email, u.role,
            count(d.id)::int as deploys,
            max(d.createdAt) as lastDeployAt
@@ -39,7 +39,7 @@ export function loadTeam(): Member[] {
       left join deploys d on d.userId = u.id
      group by u.id
      order by u.role desc, u.name
-  `).all();
+  `.all();
 }
 
 /** @rpc */
@@ -54,7 +54,7 @@ export function setRole(userId: string, role: Role): Member[] {
     throw new ValidationError("pick a role");
   }
 
-  sql(`update users set role = ${role} where id = ${userId}`);
+  db.query`update users set role = ${role} where id = ${userId}`;
 
   return loadTeam();
 }
@@ -78,14 +78,14 @@ export function addMember(form: MemberForm): Member[] {
     throw new ValidationError("the password needs at least 8 characters");
   }
 
-  if (!sql(`select 1 from users where email = ${email}`).empty()) {
+  if (!db.query`select 1 from users where email = ${email}`.empty()) {
     throw new ValidationError("that email already has an account");
   }
 
-  sql(`
+  db.query`
     insert into users (name, email, role, passwordHash)
          values (${name}, ${email}, ${form.role}, crypt(${form.password}, genSalt('bf', 12)))
-  `);
+  `;
 
   return loadTeam();
 }

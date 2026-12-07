@@ -1,4 +1,4 @@
-import { sql, tx, NotFoundError, ValidationError } from "@elements/app";
+import { sql, NotFoundError, ValidationError, db } from "@elements/app";
 import { requireUserOrThrow } from "#app/shared/services/auth";
 import { deployEvents } from "#app/shared/services/events";
 import { RunDeployJob } from "#app/jobs/run-deploy";
@@ -23,7 +23,7 @@ import {
   Stage,
 } from "#app/shared/services/models";
 
-const DEPLOY_SELECT = sql.raw(`
+const DEPLOY_SELECT = sql`
   select d.id,
          d.number,
          d.serviceId,
@@ -54,9 +54,9 @@ const DEPLOY_SELECT = sql.raw(`
     join commits c on c.id = d.commitId
     left join users u on u.id = d.userId
     left join deploys r on r.id = d.restoresDeployId
-`);
+`;
 
-const ENV_SELECT = sql.raw(`
+const ENV_SELECT = sql`
   select e.id,
          e.serviceId,
          e.name,
@@ -72,25 +72,25 @@ const ENV_SELECT = sql.raw(`
     from environments e
     left join deploys d on d.id = e.currentDeployId
     left join commits c on c.id = d.commitId
-`);
+`;
 
 function envOrder(name: Env): number {
   return ENVIRONMENTS.indexOf(name);
 }
 
 export function loadOverview(): Overview {
-  let services = sql<Service>(`select id, slug, name, team, language, description from services order by team, name`).all();
-  let envs = sql<EnvState>(`${ENV_SELECT}`).all();
-  let running = sql<DeployRow>(`${DEPLOY_SELECT} where d.status in ('queued', 'running') order by d.createdAt`).all();
-  let recent = sql<DeployRow>(`${DEPLOY_SELECT} where d.status in ('succeeded', 'failed') order by d.createdAt desc limit 8`).all();
+  let services = db.query<Service>`select id, slug, name, team, language, description from services order by team, name`.all();
+  let envs = db.query<EnvState>`${ENV_SELECT}`.all();
+  let running = db.query<DeployRow>`${DEPLOY_SELECT} where d.status in ('queued', 'running') order by d.createdAt`.all();
+  let recent = db.query<DeployRow>`${DEPLOY_SELECT} where d.status in ('succeeded', 'failed') order by d.createdAt desc limit 8`.all();
 
-  let today = sql<{ deploys: number; failed: number; rollbacks: number }>(`
+  let today = db.query<{ deploys: number; failed: number; rollbacks: number }>`
     select count(*) filter (where kind = 'deploy')::int as deploys,
            count(*) filter (where status = 'failed')::int as failed,
            count(*) filter (where kind = 'rollback')::int as rollbacks
       from deploys
      where createdAt >= date_trunc('day', now())
-  `).firstOrThrow();
+  `.firstOrThrow();
 
   let cards: ServiceCard[] = services.map((service) => ({
     ...service,
@@ -110,28 +110,24 @@ export function fetchOverview(): Overview {
 }
 
 export function loadServiceDetail(slug: string): ServiceDetail {
-  let service = sql<Service>(
-    `select id, slug, name, team, language, description from services where slug = ${slug}`,
-  ).first();
+  let service = db.query<Service>`select id, slug, name, team, language, description from services where slug = ${slug}`.first();
 
   if (!service) {
     throw new NotFoundError("no such service");
   }
 
-  let environments = sql<EnvState>(`${ENV_SELECT} where e.serviceId = ${service.id}`).all()
+  let environments = db.query<EnvState>`${ENV_SELECT} where e.serviceId = ${service.id}`.all()
     .sort((a, b) => envOrder(a.name) - envOrder(b.name));
 
-  let deploys = sql<DeployRow>(
-    `${DEPLOY_SELECT} where d.serviceId = ${service.id} order by d.createdAt desc limit 40`,
-  ).all();
+  let deploys = db.query<DeployRow>`${DEPLOY_SELECT} where d.serviceId = ${service.id} order by d.createdAt desc limit 40`.all();
 
-  let commits = sql<Commit>(`
+  let commits = db.query<Commit>`
     select id, sha, message, author, version, committedAt
       from commits
      where serviceId = ${service.id}
      order by committedAt desc
      limit 12
-  `).all();
+  `.all();
 
   let releases = loadReleases(service.id);
 
@@ -144,14 +140,14 @@ export function loadServiceDetail(slug: string): ServiceDetail {
  * running now.
  */
 function loadReleases(serviceId: string): DeployRow[] {
-  let current = sql<{ commitId: string }>(`
+  let current = db.query<{ commitId: string }>`
     select d.commitId
       from environments e
       join deploys d on d.id = e.currentDeployId
      where e.serviceId = ${serviceId} and e.name = 'production'
-  `).first();
+  `.first();
 
-  return sql<DeployRow>(`
+  return db.query<DeployRow>`
     ${DEPLOY_SELECT}
      where d.id in (
        select distinct on (commitId) id
@@ -164,7 +160,7 @@ function loadReleases(serviceId: string): DeployRow[] {
        and d.commitId is distinct from ${current?.commitId ?? null}::uuid
      order by d.createdAt desc
      limit 10
-  `).all();
+  `.all();
 }
 
 /** @rpc */
@@ -175,7 +171,7 @@ export function fetchServiceDetail(slug: string): ServiceDetail {
 }
 
 export function findDeployId(number: number): string {
-  let row = sql<{ id: string }>(`select id from deploys where number = ${number}`).first();
+  let row = db.query<{ id: string }>`select id from deploys where number = ${number}`.first();
 
   if (!row) {
     throw new NotFoundError("no such deploy");
@@ -185,25 +181,25 @@ export function findDeployId(number: number): string {
 }
 
 export function loadDeployDetail(number: number): DeployDetail {
-  let deploy = sql<DeployRow>(`${DEPLOY_SELECT} where d.number = ${number}`).first();
+  let deploy = db.query<DeployRow>`${DEPLOY_SELECT} where d.number = ${number}`.first();
 
   if (!deploy) {
     throw new NotFoundError("no such deploy");
   }
 
-  let stages = sql<Stage>(`
+  let stages = db.query<Stage>`
     select id, name, position, status, startedAt, finishedAt
       from deployStages
      where deployId = ${deploy.id}
      order by position
-  `).all();
+  `.all();
 
-  let logs = sql<LogLine>(`
+  let logs = db.query<LogLine>`
     select id, seq::int as seq, stage, level, line, createdAt
       from deployLogs
      where deployId = ${deploy.id}
      order by seq
-  `).all();
+  `.all();
 
   return { deploy, stages, logs };
 }
@@ -227,7 +223,7 @@ export function fetchDeployProgress(number: number): DeployProgress {
 }
 
 export function loadActivity(limit = 60): DeployRow[] {
-  return sql<DeployRow>(`${DEPLOY_SELECT} order by d.createdAt desc limit ${limit}`).all();
+  return db.query<DeployRow>`${DEPLOY_SELECT} order by d.createdAt desc limit ${limit}`.all();
 }
 
 /** @rpc */
@@ -244,10 +240,10 @@ export interface DeployTargets {
 }
 
 export function loadDeployTargets(): DeployTargets {
-  let services = sql<Service>(`select id, slug, name, team, language, description from services order by name`).all();
-  let environments = sql<EnvState>(`${ENV_SELECT}`).all();
+  let services = db.query<Service>`select id, slug, name, team, language, description from services order by name`.all();
+  let environments = db.query<EnvState>`${ENV_SELECT}`.all();
 
-  let commits = sql<Commit & { serviceId: string }>(`
+  let commits = db.query<Commit & { serviceId: string }>`
     select id, serviceId, sha, message, author, version, committedAt
       from (
         select *, row_number() over (partition by serviceId order by committedAt desc) as n
@@ -255,7 +251,7 @@ export function loadDeployTargets(): DeployTargets {
       ) c
      where n <= 8
      order by committedAt desc
-  `).all();
+  `.all();
 
   return { services, environments, commits };
 }
@@ -267,12 +263,12 @@ export interface StartDeployForm {
 }
 
 function assertIdle(serviceId: string, environment: Env) {
-  let busy = sql(`
+  let busy = db.query`
     select 1 from deploys
      where serviceId = ${serviceId}
        and environment = ${environment}
        and status in ('queued', 'running')
-  `).empty();
+  `.empty();
 
   if (!busy) {
     throw new ValidationError(`a deploy is already running on ${environment}`);
@@ -289,15 +285,15 @@ function enqueue(
 ): number {
   let stages = kind === "rollback" ? ROLLBACK_STAGES : DEPLOY_STAGES;
 
-  let deploy = tx(() => {
-    let row = sql<{ id: string; number: number }>(`
+  let deploy = db.tx(() => {
+    let row = db.query<{ id: string; number: number }>`
       insert into deploys (serviceId, environment, commitId, kind, restoresDeployId, userId)
            values (${serviceId}, ${environment}, ${commitId}, ${kind}, ${restoresDeployId}, ${userId})
         returning id, number
-    `).firstOrThrow();
+    `.firstOrThrow();
 
     stages.forEach((name, i) => {
-      sql(`insert into deployStages (deployId, name, position) values (${row.id}, ${name}, ${i + 1})`);
+      db.query`insert into deployStages (deployId, name, position) values (${row.id}, ${name}, ${i + 1})`;
     });
 
     new RunDeployJob({ deployId: row.id }).schedule();
@@ -321,9 +317,7 @@ export function startDeploy(form: StartDeployForm): number {
     throw new ValidationError("pick an environment");
   }
 
-  let commit = sql<{ id: string }>(
-    `select id from commits where id = ${form.commitId} and serviceId = ${form.serviceId}`,
-  ).first();
+  let commit = db.query<{ id: string }>`select id from commits where id = ${form.commitId} and serviceId = ${form.serviceId}`.first();
 
   if (!commit) {
     throw new ValidationError("pick a commit from this service");
@@ -341,26 +335,26 @@ export function startDeploy(form: StartDeployForm): number {
 export function rollback(restoreDeployId: string): number {
   let user = requireUserOrThrow();
 
-  let target = sql<{ id: string; serviceId: string; commitId: string }>(`
+  let target = db.query<{ id: string; serviceId: string; commitId: string }>`
     select id, serviceId, commitId
       from deploys
      where id = ${restoreDeployId}
        and environment = 'production'
        and status = 'succeeded'
-  `).first();
+  `.first();
 
   if (!target) {
     throw new ValidationError("that release cannot be restored");
   }
 
-  let running = sql(`
+  let running = db.query`
     select 1
       from environments e
       join deploys d on d.id = e.currentDeployId
      where e.serviceId = ${target.serviceId}
        and e.name = 'production'
        and d.commitId = ${target.commitId}
-  `).empty();
+  `.empty();
 
   if (!running) {
     throw new ValidationError("that release is already running in production");
@@ -372,7 +366,7 @@ export function rollback(restoreDeployId: string): number {
 }
 
 export function loadInsights(serviceId: string): Insights {
-  let deploysPerDay = sql<DayCount>(`
+  let deploysPerDay = db.query<DayCount>`
     select g.day,
            count(d.id) filter (where d.status = 'succeeded')::int as succeeded,
            count(d.id) filter (where d.status = 'failed')::int as failed
@@ -382,9 +376,9 @@ export function loadInsights(serviceId: string): Insights {
        and (${serviceId}::text = '' or d.serviceId::text = ${serviceId})
      group by g.day
      order by g.day
-  `).all();
+  `.all();
 
-  let buildSeconds = sql<DayValue>(`
+  let buildSeconds = db.query<DayValue>`
     select g.day,
            avg(extract(epoch from st.finishedAt - st.startedAt))::float8 as value
       from generate_series(date_trunc('day', now()) - interval '29 days', date_trunc('day', now()), interval '1 day') as g(day)
@@ -397,14 +391,14 @@ export function loadInsights(serviceId: string): Insights {
        and st.status = 'succeeded'
      group by g.day
      order by g.day
-  `).all();
+  `.all();
 
   let successRate: DayValue[] = deploysPerDay.map((d) => ({
     day: d.day,
     value: d.succeeded + d.failed === 0 ? null : (100 * d.succeeded) / (d.succeeded + d.failed),
   }));
 
-  let recoveries = sql<Recovery>(`
+  let recoveries = db.query<Recovery>`
     select f.id as deployId,
            f.number,
            s.name as serviceName,
@@ -424,9 +418,9 @@ export function loadInsights(serviceId: string): Insights {
        and f.createdAt >= date_trunc('day', now()) - interval '29 days'
        and (${serviceId}::text = '' or f.serviceId::text = ${serviceId})
      order by f.finishedAt
-  `).all();
+  `.all();
 
-  let median = sql<{ value: number | null }>(`
+  let median = db.query<{ value: number | null }>`
     select percentile_cont(0.5) within group (order by extract(epoch from st.finishedAt - st.startedAt))::float8 as value
       from deployStages st
       join deploys d on d.id = st.deployId
@@ -434,7 +428,7 @@ export function loadInsights(serviceId: string): Insights {
        and st.status = 'succeeded'
        and d.createdAt >= date_trunc('day', now()) - interval '29 days'
        and (${serviceId}::text = '' or d.serviceId::text = ${serviceId})
-  `).firstOrThrow();
+  `.firstOrThrow();
 
   let succeeded = deploysPerDay.reduce((n, d) => n + d.succeeded, 0);
   let failed = deploysPerDay.reduce((n, d) => n + d.failed, 0);
