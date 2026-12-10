@@ -1,12 +1,10 @@
 ![A deploy dashboard with live logs, built by Claude Code on Elements: the overview with a deploy running through its pipeline stages, another queued, service health for staging and production, and the latest deploys and rollbacks.](https://elements.dev/demos/01a0f39c-487d-75b7-9ff3-7b29c3d07711/poster?v=7849fc57890b)
 
-# A deploy dashboard with live logs, built by Claude Code on Elements
+# Build your own deploy dashboard
 
-> Rolloutly is a full-stack app built with Claude Code on Elements.
+This repo is a finished deploy dashboard, built by Claude Code on Elements. One command runs your own copy. Use the app as it is, or ask Claude Code for the changes you want.
 
-Deploy pipelines with streaming logs, production rollbacks, live service health, and charts of deploys per day, build time, success rate and time to recovery.
-
-Use this demo as inspiration, or as the starting point for your own app. Your agent creates a new app with this one as the scaffold, and you prompt it to add whatever features you want. The [demo page](https://elements.dev/demos/01a0f39c-487d-75b7-9ff3-7b29c3d07711) has the prompt that built this app.
+Deploy pipelines with streaming logs, production rollbacks, live service health, and charts of deploys per day, build time, success rate and time to recovery. The [demo page](https://elements.dev/demos/01a0f39c-487d-75b7-9ff3-7b29c3d07711) has the prompt that built this app. The source is MIT licensed.
 
 ## Run it on your machine
 
